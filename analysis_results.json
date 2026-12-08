@@ -1,9 +1,8 @@
 {
-  "generated_at": "2026-12-08T10:40:21.493573+00:00",
+  "generated_at": "2026-12-08T14:31:20.501576+00:00",
   "total_candidates": 1,
   "results": [
     {
-      "source_file": "sample_resume.txt",
       "candidate": {
         "name": "Rahul Sharma",
         "email": "rahul.sharma@example.com",
