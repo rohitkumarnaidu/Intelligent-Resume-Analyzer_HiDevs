@@ -1,0 +1,17 @@
+Rahul Sharma
+Email: rahul.sharma@example.com
+Phone: +91-9876543210
+
+Summary:
+Software Engineer with 3.5 years of experience building scalable backend services and AI pipelines.
+
+Technical Skills:
+Python, FastAPI, LangChain, Machine Learning, NLP, Docker, AWS, SQL, Git, REST API, JSON
+
+Education:
+B.Tech in Computer Science and Engineering - NIT Trichy (2022)
+
+Experience:
+Backend & AI Engineer | TechNova Solutions (2022 - Present)
+- Developed REST APIs using Python and FastAPI.
+- Built LLM-based document extraction workflows with LangChain and Docker.

@@ -1,1 +1,8 @@
-# Add your project dependencies here
+langchain
+langchain-groq
+langchain-community
+pypdf
+pydantic
+python-dotenv
+streamlit
+python-docx

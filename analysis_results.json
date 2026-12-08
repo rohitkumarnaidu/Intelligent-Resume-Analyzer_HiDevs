@@ -1,0 +1,47 @@
+{
+  "generated_at": "2026-12-08T10:40:21.493573+00:00",
+  "total_candidates": 1,
+  "results": [
+    {
+      "source_file": "sample_resume.txt",
+      "candidate": {
+        "name": "Rahul Sharma",
+        "email": "rahul.sharma@example.com",
+        "skills": [
+          "AWS",
+          "Docker",
+          "Fastapi",
+          "GIT",
+          "Json",
+          "Langchain",
+          "Machine Learning",
+          "NLP",
+          "Python",
+          "Rest Api",
+          "SQL"
+        ],
+        "experience": 3.5,
+        "education": "B.Tech in Computer Science and Engineering - NIT Trichy (2022)"
+      },
+      "match": {
+        "job_title": "AI & Backend Engineer",
+        "total_score": 90.0,
+        "recommendation": "STRONGLY RECOMMEND",
+        "breakdown": {
+          "skill_score": 40.0,
+          "experience_score": 30.0,
+          "education_score": 20.0
+        },
+        "matched_skills": [
+          "Python",
+          "FastAPI",
+          "LangChain",
+          "Docker"
+        ],
+        "missing_skills": [
+          "Kubernetes"
+        ]
+      }
+    }
+  ]
+}
