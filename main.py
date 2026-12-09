@@ -1,6 +1,6 @@
 """Main entry point for the Intelligent Resume Analyzer CLI."""
 
-import sys
+import argparse
 from typing import List
 
 from exceptions import ResumeAnalyzerError
@@ -12,13 +12,13 @@ from storage import save_results
 
 
 def run_screening(resume_files: List[str], job: JobRequirement) -> None:
-    """Process one or more resume files, print reports, and save JSON."""
+    """Process one or more resume files dynamically, print reports, and save JSON."""
     all_results = []
 
     for filepath in resume_files:
         try:
             raw_text = load_resume_from_file(filepath)
-            candidate = parse_resume(raw_text)
+            candidate = parse_resume(raw_text, target_skills=job.required_skills)
             match_result = match_candidate(candidate, job)
             report = generate_analysis_report(candidate, match_result)
 
@@ -39,11 +39,22 @@ def run_screening(resume_files: List[str], job: JobRequirement) -> None:
 
 
 if __name__ == "__main__":
-    target_job = JobRequirement(
-        title="AI & Backend Engineer",
-        required_skills=["Python", "FastAPI", "LangChain", "Docker", "Kubernetes"],
-        min_experience=3.0,
-        required_education="B.Tech",
+    cli = argparse.ArgumentParser(description="Intelligent Resume Analyzer CLI")
+    cli.add_argument("files", nargs="*", default=["sample_resume.txt"], help="Resume file paths")
+    cli.add_argument("--role", default="AI & Backend Engineer", help="Target job role")
+    cli.add_argument(
+        "--skills",
+        default="Python,FastAPI,LangChain,Docker,Kubernetes",
+        help="Comma-separated required skills",
     )
-    files = sys.argv[1:] if len(sys.argv) > 1 else ["sample_resume.txt"]
-    run_screening(files, target_job)
+    cli.add_argument("--exp", type=float, default=3.0, help="Minimum years of experience")
+    cli.add_argument("--edu", default="B.Tech", help="Required education")
+    args = cli.parse_args()
+
+    target_job = JobRequirement(
+        title=args.role,
+        required_skills=[s.strip() for s in args.skills.split(",") if s.strip()],
+        min_experience=args.exp,
+        required_education=args.edu,
+    )
+    run_screening(args.files, target_job)
