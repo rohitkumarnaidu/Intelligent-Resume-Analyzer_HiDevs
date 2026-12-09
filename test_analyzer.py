@@ -1,4 +1,4 @@
-"""Unit tests covering GenAI parsing, semantic scoring, file formats, and edge cases."""
+"""Unit tests covering GenAI parsing, semantic scoring, file formats, storage, and edge cases."""
 
 import io
 import os
@@ -8,38 +8,20 @@ from unittest.mock import MagicMock, patch
 import docx
 
 from exceptions import FileLoadError, ParseError
-from matcher import (
-    SemanticMatchSchema,
-    get_recommendation,
-    match_candidate,
-    match_candidate_with_llm,
-)
+from matcher import SemanticMatchSchema, get_recommendation, match_candidate
 from models import Candidate, JobRequirement
 from parser import (
     ExtractedResumeSchema,
     extract_text_from_bytes,
     load_resume_from_file,
     parse_resume,
-    parse_resume_with_llm,
 )
 from reporter import generate_analysis_report
 from storage import load_results, save_results
 
 
 class TestIntelligentResumeAnalyzer(unittest.TestCase):
-    """End-to-end test suite for parsing, GenAI matching, storage, and reporting."""
-
-    def test_valid_resume_fallback_parsing_and_matching(self):
-        text = load_resume_from_file("sample_resume.txt")
-        candidate = parse_resume(text, target_skills=["Python", "Docker"], use_llm=False)
-        self.assertEqual(candidate.name, "Rahul Sharma")
-        self.assertEqual(candidate.email, "rahul.sharma@example.com")
-        self.assertIn("Python", candidate.skills)
-
-        job = JobRequirement("AI Engineer", ["Python", "Docker"], 2.0, "B.Tech")
-        result = match_candidate(candidate, job, use_llm=False)
-        self.assertEqual(result["total_score"], 100.0)
-        self.assertEqual(result["recommendation"], "STRONGLY RECOMMEND")
+    """End-to-end test suite for GenAI parsing, semantic matching, storage, and reporting."""
 
     def test_llm_structured_resume_extraction(self):
         mock_llm = MagicMock()
@@ -53,7 +35,7 @@ class TestIntelligentResumeAnalyzer(unittest.TestCase):
         )
         with patch("parser.ChatPromptTemplate.from_messages") as mock_prompt:
             mock_prompt.return_value.__or__.return_value = mock_chain
-            candidate = parse_resume_with_llm("Sample resume text", llm=mock_llm)
+            candidate = parse_resume("Sample resume text", llm=mock_llm)
 
         self.assertEqual(candidate.name, "Ananya Verma")
         self.assertEqual(candidate.experience, 4.0)
@@ -77,7 +59,7 @@ class TestIntelligentResumeAnalyzer(unittest.TestCase):
 
         with patch("matcher.ChatPromptTemplate.from_messages") as mock_prompt:
             mock_prompt.return_value.__or__.return_value = mock_chain
-            result = match_candidate_with_llm(candidate, job, llm=mock_llm)
+            result = match_candidate(candidate, job, llm=mock_llm)
 
         self.assertEqual(result["total_score"], 90.0)
         self.assertEqual(result["recommendation"], "STRONGLY RECOMMEND")
@@ -87,7 +69,6 @@ class TestIntelligentResumeAnalyzer(unittest.TestCase):
         doc = docx.Document()
         doc.add_paragraph("Priya Nair")
         doc.add_paragraph("priya.nair@example.com")
-        doc.add_paragraph("Skills: Python, FastAPI, Docker | 3 years experience | B.Tech")
         buffer = io.BytesIO()
         doc.save(buffer)
 
@@ -113,8 +94,14 @@ class TestIntelligentResumeAnalyzer(unittest.TestCase):
         self.assertEqual(get_recommendation(20), "NOT RECOMMENDED")
 
         candidate = Candidate("Test User", "test@example.com", ["Python"], 2.0, "B.Tech")
-        job = JobRequirement("Developer", ["Python"], 1.0, "B.Tech")
-        match_res = match_candidate(candidate, job, use_llm=False)
+        match_res = {
+            "job_title": "Developer",
+            "total_score": 90.0,
+            "recommendation": "STRONGLY RECOMMEND",
+            "breakdown": {"skill_score": 50.0, "experience_score": 20.0, "education_score": 20.0},
+            "matched_skills": ["Python"],
+            "missing_skills": [],
+        }
         report = generate_analysis_report(candidate, match_res)
         self.assertIn("Test User", report)
         self.assertIn("STRONGLY RECOMMEND", report)

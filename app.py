@@ -38,7 +38,7 @@ if st.button("Analyze Resume", type="primary"):
             raw_text = resume_text
 
         required_skills = [s.strip() for s in skills_input.split(",") if s.strip()]
-        candidate = parse_resume(raw_text, target_skills=required_skills)
+        candidate = parse_resume(raw_text)
         job = JobRequirement(
             title=job_title,
             required_skills=required_skills,

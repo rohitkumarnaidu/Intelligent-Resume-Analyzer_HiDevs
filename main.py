@@ -18,7 +18,7 @@ def run_screening(resume_files: List[str], job: JobRequirement) -> None:
     for filepath in resume_files:
         try:
             raw_text = load_resume_from_file(filepath)
-            candidate = parse_resume(raw_text, target_skills=job.required_skills)
+            candidate = parse_resume(raw_text)
             match_result = match_candidate(candidate, job)
             report = generate_analysis_report(candidate, match_result)
 

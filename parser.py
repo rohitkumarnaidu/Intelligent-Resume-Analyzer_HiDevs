@@ -1,8 +1,7 @@
-"""Resume file reader and dynamic GenAI/NLP extraction module supporting TXT, PDF, and DOCX."""
+"""Resume file reader and GenAI structured extraction module supporting TXT, PDF, and DOCX."""
 
 import io
 import os
-import re
 from typing import List, Optional
 
 import docx
@@ -17,20 +16,15 @@ from models import Candidate
 
 load_dotenv()
 
-EDUCATION_KEYWORDS = [
-    "ph.d", "phd", "master", "m.tech", "m.sc", "mba",
-    "bachelor", "b.tech", "b.e", "b.sc", "degree",
-]
-
 
 class ExtractedResumeSchema(BaseModel):
-    """Structured Pydantic schema enforced on LLM resume extraction."""
+    """Pydantic schema enforced on LLM resume entity extraction."""
 
     name: str = Field(description="Full name of the candidate")
     email: str = Field(description="Primary email address of the candidate")
-    skills: List[str] = Field(description="All skills extracted dynamically from the resume")
-    experience: float = Field(description="Total years of professional experience as a float")
-    education: str = Field(description="Highest educational degree and institution")
+    skills: List[str] = Field(description="Normalized list of all skills found in the resume")
+    experience: float = Field(description="Total years of professional experience")
+    education: str = Field(description="Highest educational qualification and institution")
 
 
 def extract_text_from_bytes(file_bytes: bytes, filename: str) -> str:
@@ -73,82 +67,28 @@ def load_resume_from_file(filepath: str) -> str:
     return extract_text_from_bytes(file_bytes, filepath)
 
 
-def _extract_dynamic_skills(text: str, target_skills: Optional[List[str]] = None) -> List[str]:
-    """Dynamically extract skills from resume skill sections and user-specified target skills."""
-    found = set()
-    lower_text = text.lower()
+def parse_resume(text: str, llm: Optional[ChatGroq] = None) -> Candidate:
+    """Extract structured Candidate data from resume text using LangChain + Groq LLM."""
+    if not text or not text.strip():
+        raise ParseError("Cannot parse empty resume text.")
 
-    # 1. Check any user-provided target skills dynamically
-    if target_skills:
-        for skill in target_skills:
-            clean_skill = skill.strip()
-            pattern = r"\b" + re.escape(clean_skill.lower()) + r"\b"
-            if clean_skill and re.search(pattern, lower_text):
-                found.add(clean_skill)
+    try:
+        model = llm or ChatGroq(model="llama-3.3-70b-versatile", temperature=0)
+        structured_llm = model.with_structured_output(ExtractedResumeSchema)
 
-    # 2. Dynamically parse comma/pipe/bullet-separated items under Skills headers
-    skill_section_pattern = re.compile(
-        r"(?:technical\s+skills|core\s+skills|skills|technologies|competencies)\s*[:\-]\s*(.+)",
-        re.IGNORECASE,
-    )
-    for match in skill_section_pattern.findall(text):
-        for item in re.split(r"[,|•/]+", match):
-            cleaned = item.strip(" .:-")
-            if 1 < len(cleaned) <= 35:
-                found.add(cleaned)
+        prompt = ChatPromptTemplate.from_messages([
+            (
+                "system",
+                "You are an expert technical recruiter and NLP entity extractor. "
+                "Extract structured candidate details accurately from the resume text.",
+            ),
+            ("human", "Extract candidate details from this resume:\n\n{resume_text}"),
+        ])
 
-    return sorted(found)
-
-
-def _fallback_dynamic_parse(text: str, target_skills: Optional[List[str]] = None) -> Candidate:
-    """Deterministic dynamic parser when LLM credentials are unavailable."""
-    email_match = re.search(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", text)
-    email = email_match.group(0) if email_match else "Not Found"
-
-    name = "Unknown Candidate"
-    for line in text.splitlines():
-        clean = line.strip()
-        if clean and "@" not in clean and not clean.lower().startswith("resume"):
-            name = clean
-            break
-
-    skills = _extract_dynamic_skills(text, target_skills=target_skills)
-
-    exp_matches = re.findall(r"(\d+(?:\.\d+)?)\+?\s*(?:years?|yrs?)", text.lower())
-    experience = max(float(val) for val in exp_matches) if exp_matches else 0.0
-
-    education = "Not Specified"
-    for line in text.splitlines():
-        if any(kw in line.lower() for kw in EDUCATION_KEYWORDS):
-            education = line.strip()
-            break
-
-    return Candidate(
-        name=name,
-        email=email,
-        skills=skills,
-        experience=experience,
-        education=education,
-    )
-
-
-def parse_resume_with_llm(text: str, llm: Optional[ChatGroq] = None) -> Candidate:
-    """Extract structured Candidate data dynamically using LangChain + Groq."""
-    model = llm or ChatGroq(model="llama-3.3-70b-versatile", temperature=0)
-    structured_llm = model.with_structured_output(ExtractedResumeSchema)
-
-    prompt = ChatPromptTemplate.from_messages([
-        (
-            "system",
-            "You are an expert recruiter and NLP resume parser. "
-            "Dynamically extract all candidate details and skills from the resume without relying "
-            "on predefined lists. Normalize skill names cleanly and compute total experience.",
-        ),
-        ("human", "Extract candidate details from this resume:\n\n{resume_text}"),
-    ])
-
-    chain = prompt | structured_llm
-    result: ExtractedResumeSchema = chain.invoke({"resume_text": text})
+        chain = prompt | structured_llm
+        result: ExtractedResumeSchema = chain.invoke({"resume_text": text})
+    except Exception as exc:
+        raise ParseError(f"GenAI extraction failed: {exc}") from exc
 
     return Candidate(
         name=result.name.strip() or "Unknown Candidate",
@@ -157,19 +97,3 @@ def parse_resume_with_llm(text: str, llm: Optional[ChatGroq] = None) -> Candidat
         experience=max(0.0, float(result.experience)),
         education=result.education.strip() or "Not Specified",
     )
-
-
-def parse_resume(
-    text: str, target_skills: Optional[List[str]] = None, use_llm: bool = True
-) -> Candidate:
-    """Parse raw resume text into a Candidate model using GenAI with dynamic fallback."""
-    if not text or not text.strip():
-        raise ParseError("Cannot parse empty resume text.")
-
-    if use_llm and os.getenv("GROQ_API_KEY"):
-        try:
-            return parse_resume_with_llm(text)
-        except Exception:
-            return _fallback_dynamic_parse(text, target_skills=target_skills)
-
-    return _fallback_dynamic_parse(text, target_skills=target_skills)
