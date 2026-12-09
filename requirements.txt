@@ -1,8 +1,8 @@
-langchain
-langchain-groq
-langchain-community
+streamlit
 pypdf
+python-docx
+langchain
+langchain-core
+langchain-groq
 pydantic
 python-dotenv
-streamlit
-python-docx
