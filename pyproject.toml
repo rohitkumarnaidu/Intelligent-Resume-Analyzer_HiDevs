@@ -1,0 +1,16 @@
+# Repo-root tool configuration (the installable package lives in
+# packages/core/pyproject.toml; the web app deps in apps/web/requirements.txt).
+
+[tool.pytest.ini_options]
+testpaths = ["packages/core/tests", "apps/api/tests", "apps/web/tests"]
+
+[tool.coverage.run]
+source = ["packages/core/src"]
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 85
+
+[tool.mypy]
+ignore_missing_imports = true
+warn_unused_ignores = false

@@ -13,6 +13,9 @@ class Candidate:
     skills: List[str] = field(default_factory=list)
     experience: float = 0.0
     education: str = "Not Specified"
+    extraction_source: str = "llm"
+    model: str = ""
+    prompt_version: str = ""
 
     def to_dict(self) -> Dict:
         """Convert candidate object to a JSON-serializable dictionary."""

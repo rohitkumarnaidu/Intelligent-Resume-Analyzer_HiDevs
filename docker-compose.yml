@@ -1,0 +1,95 @@
+# Full production-style stack: postgres + redis + migrate + api + worker + web.
+# Usage:  docker compose up --build
+# Auth:   set API_KEYS in the environment (or a .env file), e.g.
+#         API_KEYS=dev-recruiter-key:recruiter,dev-admin-key:admin
+#         API_ENV=production requires API_KEYS to be non-empty.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ira}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ira}
+      POSTGRES_DB: ${POSTGRES_DB:-ira}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-ira}"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    command: ["alembic", "-c", "apps/api/alembic.ini", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-ira}:${POSTGRES_PASSWORD:-ira}@postgres:5432/${POSTGRES_DB:-ira}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-ira}:${POSTGRES_PASSWORD:-ira}@postgres:5432/${POSTGRES_DB:-ira}
+      REDIS_URL: redis://redis:6379/0
+      API_ENV: ${API_ENV:-development}
+      API_KEYS: ${API_KEYS:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+      JWT_SECRET: ${JWT_SECRET:-}
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    # The API image's HTTP healthcheck does not apply to the queue worker.
+    healthcheck:
+      disable: true
+    command: ["rq", "worker", "resume-analysis"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-ira}:${POSTGRES_PASSWORD:-ira}@postgres:5432/${POSTGRES_DB:-ira}
+      REDIS_URL: redis://redis:6379/0
+      API_ENV: ${API_ENV:-development}
+      API_KEYS: ${API_KEYS:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+      JWT_SECRET: ${JWT_SECRET:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    environment:
+      API_URL: http://api:8000
+      API_KEY: ${WEB_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+    ports:
+      - "8501:8501"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:

@@ -1,0 +1,6 @@
+# Transitive dependency pins driven by pip-audit fix versions.
+# orjson (PYSEC-2026-4403/4404/4405/4406) and pillow (CVE-2026-137940) have
+# no published fix yet; CI ignores exactly those IDs (see ci.yml) and this
+# file should drop an ignore as soon as a fixed release exists.
+soupsieve==4.0.0
+tornado==6.6.1

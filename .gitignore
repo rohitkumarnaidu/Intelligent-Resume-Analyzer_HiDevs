@@ -9,3 +9,8 @@ node_modules/
 .vscode/
 *.log
 *.env
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/

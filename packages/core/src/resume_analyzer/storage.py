@@ -5,7 +5,7 @@ import os
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
-from exceptions import FileLoadError
+from resume_analyzer.exceptions import FileLoadError
 
 
 def save_results(
@@ -20,6 +20,7 @@ def save_results(
     try:
         with open(filepath, "w", encoding="utf-8") as file:
             json.dump(payload, file, indent=2)
+            file.write("\n")
     except OSError as exc:
         raise FileLoadError(f"Failed to save results to '{filepath}': {exc}") from exc
 

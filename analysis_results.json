@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-09T05:40:15.962486+00:00",
+  "generated_at": "2026-12-25T05:27:10.261818+00:00",
   "total_candidates": 1,
   "results": [
     {
@@ -21,7 +21,10 @@
           "SQL"
         ],
         "experience": 3.5,
-        "education": "B.Tech in Computer Science and Engineering - NIT Trichy (2022)"
+        "education": "B.Tech in Computer Science and Engineering - NIT Trichy (2022)",
+        "extraction_source": "llm",
+        "model": "openai/gpt-oss-120b",
+        "prompt_version": "parser-v2"
       },
       "match": {
         "job_title": "AI Engineer",
@@ -39,7 +42,10 @@
           "Docker"
         ],
         "missing_skills": [],
-        "reasoning": "Evaluated using deterministic skill, experience, and education criteria."
+        "reasoning": "The candidate possesses all required technical skills and exceeds the experience and education requirements, making them a strong fit.",
+        "source": "llm",
+        "model": "openai/gpt-oss-120b",
+        "prompt_version": "matcher-v2"
       }
     }
   ]

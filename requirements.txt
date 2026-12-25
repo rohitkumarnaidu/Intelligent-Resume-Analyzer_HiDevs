@@ -1,8 +1,8 @@
-streamlit
-pypdf
-python-docx
-langchain
-langchain-core
-langchain-groq
-pydantic
-python-dotenv
+-c constraints.txt
+# One-shot dev install for the whole repo: core package (editable) + web app deps.
+# The pinned runtime versions themselves live in packages/core/pyproject.toml
+# (core) and apps/web/requirements.txt (Streamlit).
+-e packages/core
+-r apps/web/requirements.txt
+-r apps/api/requirements.txt
+httpx==0.28.1

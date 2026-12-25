@@ -2,7 +2,7 @@
 
 from typing import Dict
 
-from models import Candidate
+from resume_analyzer.models import Candidate
 
 
 def generate_analysis_report(candidate: Candidate, match_result: Dict) -> str:
