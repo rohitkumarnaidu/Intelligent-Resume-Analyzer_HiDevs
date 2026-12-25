@@ -82,11 +82,9 @@ services:
       context: .
       dockerfile: apps/web/Dockerfile
     environment:
-      API_URL: http://api:8000
-      API_KEY: ${WEB_API_KEY:-}
-      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      WEB_API_KEY: ${WEB_API_KEY:-}
     ports:
-      - "8501:8501"
+      - "8501:80"
     depends_on:
       api:
         condition: service_healthy

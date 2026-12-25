@@ -203,11 +203,16 @@ GROQ_API_KEY=your_groq_api_key_here
 python3 apps/cli/main.py sample_resume.txt --role "AI Engineer" --skills "Python,FastAPI,LangChain,Docker"
 ```
 
-### 5. Launch the Streamlit Web Application
+### 5. Launch the Web Application
 
 ```bash
-streamlit run apps/web/app.py
+# Start the API in one terminal
+PYTHONPATH=packages/core/src uvicorn apps.api.server:app --port 8000
+# Start the React frontend in another
+cd apps/web && npm ci && npm run dev
 ```
+
+Open `http://localhost:5173`. The Vite development server proxies API requests to `http://localhost:8000`.
 
 ### 6. Run the API Backend
 
@@ -272,12 +277,13 @@ Rollback: `alembic -c apps/api/alembic.ini downgrade <revision>` for schema,
 and redeploy the previous image tag for code. Off-host copies of `backups/`
 are the operator's responsibility (the script only prunes locally).
 
-Web-only image (local-core mode, no API needed):
+Run the full production-style stack:
 
 ```bash
-docker build -f apps/web/Dockerfile -t intelligent-resume-analyzer .
-docker run -p 8501:8501 --env-file .env intelligent-resume-analyzer
+docker compose up --build
 ```
+
+Open `http://localhost:8501`. Configure `WEB_API_KEY` when API authentication is enabled.
 
 ### 8. Run Unit Tests
 

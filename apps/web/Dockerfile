@@ -1,23 +1,12 @@
-# Build from repo root:  docker build -f apps/web/Dockerfile -t intelligent-resume-analyzer .
-FROM python:3.11-slim
+FROM node:22-alpine AS build
+WORKDIR /web
+COPY apps/web/package*.json ./
+RUN npm ci
+COPY apps/web/ ./
+RUN npm run build
 
-WORKDIR /app
-
-COPY constraints.txt .
-COPY packages/core/pyproject.toml ./packages/core/pyproject.toml
-COPY packages/core/src ./packages/core/src
-RUN pip install --no-cache-dir -c constraints.txt ./packages/core
-
-COPY apps/web/requirements.txt .
-RUN pip install --no-cache-dir -c constraints.txt -r requirements.txt
-
-COPY apps/web/app.py .
-
-RUN groupadd -r appuser && useradd -r -g appuser appuser && chown -R appuser:appuser /app
-USER appuser
-
-EXPOSE 8501
-
-HEALTHCHECK CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8501/')"]
-
-CMD ["streamlit", "run", "app.py", "--server.port=8501", "--server.address=0.0.0.0"]
+FROM nginx:1.27-alpine
+COPY apps/web/nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build /web/dist /usr/share/nginx/html
+ENV WEB_API_KEY="" NGINX_ENVSUBST_FILTER=WEB_API_KEY
+EXPOSE 80
