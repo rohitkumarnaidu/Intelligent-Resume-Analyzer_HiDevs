@@ -9,8 +9,12 @@ node_modules/
 .vscode/
 *.log
 *.env
+.env
+.env.*
+!.env.example
 .coverage
 htmlcov/
 *.egg-info/
+*.tsbuildinfo
 build/
 dist/

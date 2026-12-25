@@ -4,3 +4,4 @@
 # file should drop an ignore as soon as a fixed release exists.
 soupsieve==4.0.0
 tornado==6.6.1
+setuptools>=84.1.0

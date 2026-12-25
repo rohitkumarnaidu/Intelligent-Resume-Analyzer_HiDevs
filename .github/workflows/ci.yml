@@ -19,10 +19,19 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -c constraints.txt -e packages/core -r apps/web/requirements.txt -r apps/api/requirements.txt httpx==0.28.1 flake8 pytest pytest-cov mypy==2.5.0 pip-audit==2.10.1
+          pip install -c constraints.txt -e packages/core -r apps/web/requirements.txt -r apps/api/requirements.txt httpx==0.28.1 flake8 pytest pytest-cov mypy==2.5.0 pip-audit==2.10.1 "setuptools>=84.1.0"
+
+      - name: Build React frontend
+        working-directory: apps/web
+        run: npm ci && npm run build
 
       - name: Run PEP 8 Linter (flake8)
         run: flake8 . --max-line-length=100 --exclude=__pycache__,.git,.pytest_cache
