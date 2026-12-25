@@ -2,7 +2,7 @@
 
 An automated, **PEP 8–compliant GenAI candidate screening system** built for the **HiDevs GenAI Internship Capstone Project**.
 
-It parses resumes (`.pdf`, `.docx`, `.txt`), uses **LangChain + Groq LLM (`llama-3.3-70b-versatile`)** with Pydantic structured outputs for semantic entity extraction and candidate-to-job evaluation, generates recruiter-ready hiring reports, and exports structured results in JSON format.
+It parses resumes (`.pdf`, `.docx`, `.txt`), uses **LangChain + Groq LLM (`openai/gpt-oss-120b`)** with Pydantic structured outputs for semantic entity extraction and candidate-to-job evaluation, generates recruiter-ready hiring reports, and exports structured results in JSON format.
 
 ---
 
@@ -75,7 +75,7 @@ flowchart TD
 
     B --> C["Text Extraction<br/>PyPDF / python-docx"]
 
-    C --> D["LangChain + ChatGroq<br/>llama-3.3-70b-versatile"]
+    C --> D["LangChain + ChatGroq<br/>openai/gpt-oss-120b"]
 
     D --> E["Pydantic Structured Output<br/>ExtractedResumeSchema"]
 
@@ -132,20 +132,39 @@ flowchart LR
 
 ## 📁 Project Structure
 
-| File | Responsibility |
+Monorepo layout: shared core package + thin app entry points.
+
+| Path | Responsibility |
 |---|---|
-| `models.py` | Candidate and JobRequirement dataclasses with JSON serialization. |
-| `exceptions.py` | Custom exceptions (`FileLoadError`, `ParseError`) for edge-case handling. |
-| `parser.py` | Multi-format text extraction and LangChain/Groq structured parsing. |
-| `matcher.py` | GenAI semantic candidate scoring (0–100) and recommendation logic. |
-| `reporter.py` | Generates formatted candidate evaluation reports. |
-| `storage.py` | JSON save and load utilities. |
-| `main.py` | CLI for single or batch resume screening. |
-| `app.py` | Interactive Streamlit web application. |
-| `test_analyzer.py` | Unit tests covering LLM extraction, semantic scoring, file formats, and JSON I/O. |
+| `packages/core/src/resume_analyzer/models.py` | Candidate and JobRequirement dataclasses with JSON serialization. |
+| `packages/core/src/resume_analyzer/config.py` | Env-driven validated settings (model, LLM timeout/retries, log level, API port). |
+| `packages/core/src/resume_analyzer/observability.py` | Correlation-ID propagation so CLI, web, and API logs can be traced per request. |
+| `packages/core/src/resume_analyzer/database.py` | SQLAlchemy persistence: jobs, candidates (email-hash dedupe), analyses, audit log. Raw resume text is never stored. |
+| `packages/core/src/resume_analyzer/migrate.py` | One-time import of legacy `analysis_results.json` payloads into the database. |
+| `packages/core/src/resume_analyzer/exceptions.py` | Custom exceptions (`FileLoadError`, `ParseError`) for edge-case handling. |
+| `packages/core/src/resume_analyzer/parser.py` | Multi-format text extraction and LangChain/Groq structured parsing, with deterministic fallback. |
+| `packages/core/src/resume_analyzer/matcher.py` | GenAI semantic candidate scoring (0–100) and recommendation logic, with deterministic fallback. |
+| `packages/core/src/resume_analyzer/reporter.py` | Generates formatted candidate evaluation reports. |
+| `packages/core/src/resume_analyzer/storage.py` | JSON save and load utilities. |
+| `packages/core/pyproject.toml` | Core package metadata and pinned runtime dependencies. |
+| `packages/core/tests/test_analyzer.py` | Unit tests covering LLM extraction, semantic scoring, file formats, and JSON I/O. |
+| `apps/cli/main.py` | CLI for single or batch resume screening. |
+| `apps/web/app.py` | Production Streamlit workspace: Analyze, Batch Ranking, and History tabs with job presets and downloads. |
+| `apps/api/server.py` | FastAPI backend (`/health`, `/ready`, `/jobs`, `/analyze`, `/analyses/{id}`) with typed JSON errors and correlation IDs. |
+| `apps/api/schemas.py` | Pydantic request/response schemas for the API. |
+| `apps/api/alembic/` | Alembic migrations (`0001` initial schema, `0002` batches/cache) for the database. |
+| `apps/api/batch_worker.py` | Batch processor shared by in-process background tasks and the RQ worker. |
+| `constraints.txt` | Transitive dependency pins from pip-audit fix versions (enforced in CI/Docker). |
+| `scripts/backup.sh` / `scripts/restore.sh` | Postgres backup/restore for the compose stack (30-day local retention). |
+| `packages/core/tests/golden_cases.json` | Golden-resume eval cases run offline in CI to catch scoring regressions. |
+| `apps/api/migrate_json.py` | CLI to migrate a legacy JSON results file into `DATABASE_URL`. |
+| `apps/api/tests/test_api.py` | API contract tests (offline deterministic path). |
+| `apps/web/Dockerfile` | Web app container (build from repo root: `docker build -f apps/web/Dockerfile .`). |
+| `apps/web/requirements.txt` | Streamlit dependency for the web app. |
+| `requirements.txt` | One-shot dev install: editable core package + web deps. |
+| `pyproject.toml` | Repo-root tool config (pytest testpaths, coverage source). |
 | `.env.example` | Environment variable template for `GROQ_API_KEY`. |
-| `Dockerfile` | Docker container configuration. |
-| `.github/workflows/ci.yml` | GitHub Actions CI pipeline using `flake8` and `pytest --cov`. |
+| `.github/workflows/ci.yml` | GitHub Actions CI pipeline using `flake8`, `pytest --cov`, and a Docker build check. |
 
 ---
 
@@ -181,26 +200,89 @@ GROQ_API_KEY=your_groq_api_key_here
 ### 4. Run CLI Resume Screening
 
 ```bash
-python3 main.py sample_resume.txt --role "AI Engineer" --skills "Python,FastAPI,LangChain,Docker"
+python3 apps/cli/main.py sample_resume.txt --role "AI Engineer" --skills "Python,FastAPI,LangChain,Docker"
 ```
 
 ### 5. Launch the Streamlit Web Application
 
 ```bash
-streamlit run app.py
+streamlit run apps/web/app.py
 ```
 
-### 6. Run Using Docker
+### 6. Run the API Backend
 
 ```bash
-docker build -t intelligent-resume-analyzer .
+uvicorn apps.api.server:app --port 8000
+# Interactive OpenAPI docs at http://localhost:8000/docs
+# Example: curl -F file=@sample_resume.txt -F title="AI Engineer" \
+#   -F skills="Python,FastAPI" -F use_llm=false http://localhost:8000/analyze
+```
+
+Structured JSON logs carry a correlation ID (echoed as `X-Correlation-ID`);
+every result is stamped with its engine, model, and prompt version.
+
+Persistence is opt-in via `DATABASE_URL` (unset = in-memory, for dev/tests):
+
+```bash
+export DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/resume_analyzer
+alembic -c apps/api/alembic.ini upgrade head   # create schema
+python apps/api/migrate_json.py analysis_results.json   # optional legacy import
+```
+
+Candidates are deduplicated by email hash, raw resume text is never stored
+(only its SHA-256 fingerprint), and `DELETE /candidates/{id}` hard-deletes a
+candidate with all their analyses (audited, hash-only audit trail).
+
+Batch screening is async: `POST /batch` (multiple files, 202) →
+`GET /batch/{id}` (status, per-item outcomes, results ranked by score).
+With `REDIS_URL` set, jobs run on an RQ worker
+(`PYTHONPATH=. rq worker resume-analysis --url $REDIS_URL`); otherwise they
+run as in-process background tasks. History is queryable via
+`GET /analyses?q=&min_score=&job_id=&sort=score&page=` and exportable via
+`GET /analyses/export` (CSV). Identical resume+job+model analyses are served
+from the result cache (`RESULT_CACHE_ENABLED=false` disables), and every
+analysis records an estimated-token count for cost tracking. Resume content
+is delimited as untrusted data in LLM prompts, and a score with zero matched
+required skills earns zero skill points (prompt-injection guard).
+
+### 7. Run Using Docker
+
+Full stack (Postgres + Redis + migrations + API + RQ worker + Streamlit web):
+
+```bash
+API_KEYS=dev-recruiter-key:recruiter,dev-admin-key:admin docker compose up --build
+# API: http://localhost:8000/docs    Web: http://localhost:8501
+```
+
+With `API_ENV=production` the API refuses to start without `API_KEYS`
+(or `JWT_SECRET`); roles are `recruiter` (screen/read) and `admin` (also
+hard-deletes candidates), sent via the `X-API-Key` header — or as
+externally-issued Bearer JWTs (`Authorization: Bearer <token>`, HS256 via
+`JWT_SECRET`, `role` claim). The web container talks to the API through
+`API_URL` (set `WEB_API_KEY` in compose to a recruiter key).
+
+Backups (Postgres via compose, 30-day retention by default):
+
+```bash
+./scripts/backup.sh                  # writes backups/db-<timestamp>.sql.gz
+./scripts/restore.sh backups/db-<timestamp>.sql.gz
+```
+
+Rollback: `alembic -c apps/api/alembic.ini downgrade <revision>` for schema,
+and redeploy the previous image tag for code. Off-host copies of `backups/`
+are the operator's responsibility (the script only prunes locally).
+
+Web-only image (local-core mode, no API needed):
+
+```bash
+docker build -f apps/web/Dockerfile -t intelligent-resume-analyzer .
 docker run -p 8501:8501 --env-file .env intelligent-resume-analyzer
 ```
 
-### 7. Run Unit Tests
+### 8. Run Unit Tests
 
 ```bash
-pytest --cov=. --cov-report=term-missing
+pytest --cov=packages/core/src --cov-report=term-missing
 ```
 
 ---
@@ -236,7 +318,7 @@ Missing Skills : Kubernetes
 
 ## 🛠️ Technologies Used
 
-- **GenAI & NLP:** LangChain, Groq (`llama-3.3-70b-versatile`), Pydantic
+- **GenAI & NLP:** LangChain, Groq (`openai/gpt-oss-120b`), Pydantic
 - **Backend & Web UI:** Python, Streamlit, PyPDF, python-docx
 - **DevOps & Quality:** Docker, GitHub Actions CI/CD, pytest, flake8 (PEP 8)
 
