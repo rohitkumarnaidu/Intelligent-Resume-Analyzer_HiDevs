@@ -30,22 +30,24 @@ button.brand{background:none;border:0;padding:0;font:inherit;cursor:pointer;text
 .batch-file b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .batch-file span{color:var(--muted);white-space:nowrap}
 .batch-file button{margin-left:auto;border:0;background:none;color:var(--rust-dark);display:flex;padding:3px;cursor:pointer}
-.candidate-row-wrap{border-bottom:1px solid #e5e3db}
+.candidate-row-wrap{border-bottom:1px solid #e5e3db;min-width:0}
 .candidate-row-wrap:last-child{border-bottom:0}
-.candidate-row{padding:0;align-items:stretch}
+.candidate-row{padding:0;align-items:stretch;gap:14px}
 .row-main{flex:1;min-width:0;display:block;text-align:left;background:transparent;border:0;color:var(--ink);padding:11px;cursor:pointer}
 .row-main>span{min-width:0;display:grid;grid-template-columns:22px minmax(0,1fr);align-items:center}
 .row-main>span>i{font-style:normal;font-size:8px;color:var(--rust)}
 .row-main b{font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row-main small{grid-column:2;color:var(--muted);font-size:8px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row-main small.row-meta{white-space:normal;overflow-wrap:anywhere}
-.row-side{display:flex;flex-direction:column;align-items:flex-end;gap:12px;padding:11px 11px 11px 14px}
-.row-side>strong{white-space:nowrap;text-align:right;font:17px 'DM Serif Display',Georgia}
+.row-side{display:flex;flex:0 0 auto;flex-shrink:0;min-width:max-content;flex-direction:column;align-items:flex-end;gap:12px;padding:11px 11px 11px 14px}
+.row-side>strong,.row-score{flex-shrink:0;white-space:nowrap;text-align:right;font:17px 'DM Serif Display',Georgia}
 .row-side>strong small{font:8px Arial;color:var(--muted)}
-.row-delete{width:26px;height:26px;margin-left:auto;border:1px solid transparent;background:none;color:var(--rust-dark);display:grid;place-items:center;padding:4px;cursor:pointer}
+.row-delete{flex-shrink:0;width:26px;height:26px;margin-left:auto;border:1px solid transparent;background:none;color:var(--rust-dark);display:grid;place-items:center;padding:4px;cursor:pointer}
 .row-delete:hover{border-color:var(--line);background:#f3e6df}
+.candidate-row-wrap.confirming .row-side{display:none}
 .delete-confirm{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#f3e6df;color:#803b2a;padding:8px 11px;font-size:10px}
-.delete-confirm button{border:1px solid #dcb8a9;background:transparent;color:#803b2a;padding:4px 9px;font-size:9px;font-weight:700;cursor:pointer}
+.delete-confirm>span{flex:1 1 auto;min-width:0}
+.delete-confirm button{flex-shrink:0;white-space:nowrap;border:1px solid #dcb8a9;background:transparent;color:#803b2a;padding:4px 9px;font-size:9px;font-weight:700;cursor:pointer}
 .delete-confirm button:first-of-type{background:var(--rust);border-color:var(--rust);color:#fff}
 .confirm-inline{display:inline-flex;align-items:center;gap:8px;background:#f3e6df;border:1px solid #dcb8a9;color:#803b2a;padding:6px 9px;font-size:10px}
 .confirm-inline button{border:1px solid #dcb8a9;background:transparent;color:#803b2a;padding:4px 9px;font-size:9px;font-weight:700;cursor:pointer}

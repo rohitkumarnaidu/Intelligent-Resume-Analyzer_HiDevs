@@ -540,7 +540,7 @@ function CandidateList({ records, selected, onSelect, deletable = false, onDelet
         const key = r.id || `${r.candidate.email}-${i}`;
         const date = formatDate(r.created_at);
         return (
-          <div className="candidate-row-wrap" key={key}>
+          <div className={`candidate-row-wrap ${deletable && confirmId === key ? 'confirming' : ''}`} key={key}>
             <div className={`candidate-row ${selected === r ? 'chosen' : ''}`}>
               <button type="button" className="row-main" onClick={() => onSelect(r)} aria-label={`View review for ${r.candidate.name || 'candidate'}`}>
                 <span>
@@ -551,7 +551,7 @@ function CandidateList({ records, selected, onSelect, deletable = false, onDelet
                 </span>
               </button>
               <span className="row-side">
-                <strong>{Math.round(r.total_score)}<small>/100</small></strong>
+                <strong className="row-score">{Math.round(r.total_score)}<small>/100</small></strong>
                 {deletable && (
                   <button
                     type="button"

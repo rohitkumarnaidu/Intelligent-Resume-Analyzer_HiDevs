@@ -199,6 +199,13 @@ def get_settings() -> Settings:
     """Build validated settings from the environment (raises ValueError on bad values)."""
     try:
         load_dotenv()
+        if normalize_api_key(os.getenv("GROQ_API_KEY")) is None:
+            # Reload with override so a long-running process picks up a real
+            # key added to .env after startup: the placeholder loaded at
+            # import time sits in os.environ, and load_dotenv(override=False)
+            # would otherwise never replace it. A valid key supplied via the
+            # real environment is untouched (this branch is skipped then).
+            load_dotenv(override=True)
     except NameError:  # pragma: no cover
         pass
     timeout = _env_float("LLM_TIMEOUT_SECONDS", 30.0)
