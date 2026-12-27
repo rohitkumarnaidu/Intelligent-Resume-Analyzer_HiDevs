@@ -46,6 +46,16 @@ Evaluates candidates against job requirements using a **100-point scoring system
 | Education Match | 20 points | Evaluates whether the candidate meets the required educational qualifications. |
 | **Total** | **100 points** | **Overall candidate evaluation score.** |
 
+The 50/30/20 split is the default, not a constant: weights are editable in the
+web Role Brief (Validate/Normalize to a 100 total; the API also accepts
+`skill_weight` / `experience_weight` / `education_weight` form fields and
+normalizes them server-side) and apply identically to Single review, Batch
+ranking, the CLI (`--skill-weight` etc.), and the LLM prompt. A
+required-skill gate caps the total when skill overlap is near zero —
+0% match caps at 39 (`NOT RECOMMENDED`), <20% at 59, <50% at 79 — so
+experience/education points alone cannot manufacture a positive
+recommendation for a candidate matching none of the required skills.
+
 ### 4. Hiring Recommendations (`reporter.py`)
 
 Generates recruiter-ready hiring reports with recommendation tiers:
@@ -137,22 +147,22 @@ Monorepo layout: shared core package + thin app entry points.
 | Path | Responsibility |
 |---|---|
 | `packages/core/src/resume_analyzer/models.py` | Candidate and JobRequirement dataclasses with JSON serialization. |
-| `packages/core/src/resume_analyzer/config.py` | Env-driven validated settings (model, LLM timeout/retries, log level, API port). |
+| `packages/core/src/resume_analyzer/config.py` | Env-driven validated settings (model, LLM timeout/retries, log level, API port), `.env` loading, placeholder-key detection, and LLM fallback-reason classification. |
 | `packages/core/src/resume_analyzer/observability.py` | Correlation-ID propagation so CLI, web, and API logs can be traced per request. |
 | `packages/core/src/resume_analyzer/database.py` | SQLAlchemy persistence: jobs, candidates (email-hash dedupe), analyses, audit log. Raw resume text is never stored. |
 | `packages/core/src/resume_analyzer/migrate.py` | One-time import of legacy `analysis_results.json` payloads into the database. |
 | `packages/core/src/resume_analyzer/exceptions.py` | Custom exceptions (`FileLoadError`, `ParseError`) for edge-case handling. |
 | `packages/core/src/resume_analyzer/parser.py` | Multi-format text extraction and LangChain/Groq structured parsing, with deterministic fallback. |
-| `packages/core/src/resume_analyzer/matcher.py` | GenAI semantic candidate scoring (0–100) and recommendation logic, with deterministic fallback. |
+| `packages/core/src/resume_analyzer/matcher.py` | GenAI semantic candidate scoring (0–100) with configurable weights and the near-zero-skill cap, plus recommendation logic and deterministic fallback. |
 | `packages/core/src/resume_analyzer/reporter.py` | Generates formatted candidate evaluation reports. |
 | `packages/core/src/resume_analyzer/storage.py` | JSON save and load utilities. |
 | `packages/core/pyproject.toml` | Core package metadata and pinned runtime dependencies. |
 | `packages/core/tests/test_analyzer.py` | Unit tests covering LLM extraction, semantic scoring, file formats, and JSON I/O. |
 | `apps/cli/main.py` | CLI for single or batch resume screening. |
 | `apps/web/app.py` | Production Streamlit workspace: Analyze, Batch Ranking, and History tabs with job presets and downloads. |
-| `apps/api/server.py` | FastAPI backend (`/health`, `/ready`, `/jobs`, `/analyze`, `/analyses/{id}`) with typed JSON errors and correlation IDs. |
-| `apps/api/schemas.py` | Pydantic request/response schemas for the API. |
-| `apps/api/alembic/` | Alembic migrations (`0001` initial schema, `0002` batches/cache) for the database. |
+| `apps/api/server.py` | FastAPI backend (`/health`, `/ready`, `/jobs`, `/analyze`, `/analyses`, `/analyses/{id}` incl. DELETE, `/batch`) with typed JSON errors and correlation IDs. |
+| `apps/api/schemas.py` | Pydantic request/response schemas for the API (UTC-offset timestamps, `score_weights`, `fallback_reason`). |
+| `apps/api/alembic/` | Alembic migrations (`0001` initial schema, `0002` batches/cache, `0003` fallback reasons/weight snapshots) for the database. |
 | `apps/api/batch_worker.py` | Batch processor shared by in-process background tasks and the RQ worker. |
 | `constraints.txt` | Transitive dependency pins from pip-audit fix versions (enforced in CI/Docker). |
 | `scripts/backup.sh` / `scripts/restore.sh` | Postgres backup/restore for the compose stack (30-day local retention). |
@@ -225,6 +235,20 @@ uvicorn apps.api.server:app --port 8000
 
 Structured JSON logs carry a correlation ID (echoed as `X-Correlation-ID`);
 every result is stamped with its engine, model, and prompt version.
+
+**Fallback transparency:** when AI-assisted analysis is requested but the LLM
+call cannot complete, results carry a stable `fallback_reason` code
+(`llm_not_configured`, `llm_authentication_failed`, `llm_rate_limited`,
+`llm_timeout`, `llm_unavailable`, `llm_request_failed`) — logged server-side
+with the concrete error type/message (API key scrubbed) and shown to the
+user as a dismissible banner in the web UI, never as a stack trace. The
+placeholder key shipped in `.env.example` (`your_groq_api_key_here`) counts
+as *not configured*: replace it with a real `GROQ_API_KEY` to enable LLM
+analysis (`/ready` reports `llm_configured` accordingly). Timestamps are
+serialized with an explicit UTC offset (`+00:00`); the web UI renders them
+in IST (Asia/Kolkata). History entries can be removed individually
+(`DELETE /analyses/{id}`, 204) or all at once (`DELETE /analyses` →
+`{"deleted": n}`), in both database and in-memory modes.
 
 Persistence is opt-in via `DATABASE_URL` (unset = in-memory, for dev/tests):
 

@@ -1,9 +1,25 @@
 """Pydantic request/response schemas for the resume analyzer API."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_serializer
+
+
+def _utc_isoformat(value: Optional[datetime]) -> Optional[str]:
+    """Serialize datetimes with an explicit UTC offset ('+00:00').
+
+    Stored timestamps are naive UTC (portable SQLite/Postgres); tagging them
+    as UTC here lets clients parse the instant correctly and convert to
+    their local timezone (e.g. Asia/Kolkata) instead of showing raw UTC.
+    """
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        aware = value.replace(tzinfo=timezone.utc)
+    else:
+        aware = value.astimezone(timezone.utc)
+    return aware.isoformat()
 
 
 class JobCreate(BaseModel):
@@ -33,6 +49,7 @@ class CandidateOut(BaseModel):
     extraction_source: str
     model: str
     prompt_version: str
+    fallback_reason: str = ""
 
 
 class CandidateDetailOut(CandidateOut):
@@ -41,13 +58,25 @@ class CandidateDetailOut(CandidateOut):
     id: str
     created_at: datetime
 
+    @field_serializer("created_at")
+    def _serialize_created_at(self, value: datetime) -> str:
+        return _utc_isoformat(value)
+
 
 class ScoreBreakdownOut(BaseModel):
-    """Per-criterion scores (skills /50, experience /30, education /20)."""
+    """Per-criterion scores (denominators are the configured score_weights)."""
 
     skill_score: float
     experience_score: float
     education_score: float
+
+
+class ScoreWeightsOut(BaseModel):
+    """Configurable scoring weights; normalized server-side to sum to 100."""
+
+    skill_weight: float = 50.0
+    experience_weight: float = 30.0
+    education_weight: float = 20.0
 
 
 class AnalysisOut(BaseModel):
@@ -66,6 +95,13 @@ class AnalysisOut(BaseModel):
     model: str
     prompt_version: str
     estimated_tokens: int = 0
+    fallback_reason: str = ""
+    score_weights: ScoreWeightsOut = Field(default_factory=ScoreWeightsOut)
+    created_at: Optional[datetime] = None
+
+    @field_serializer("created_at")
+    def _serialize_created_at(self, value: Optional[datetime]) -> Optional[str]:
+        return _utc_isoformat(value)
 
 
 class AnalysisListOut(BaseModel):
@@ -86,6 +122,10 @@ class BatchOut(BaseModel):
     completed_count: int
     failed_count: int
     created_at: datetime
+
+    @field_serializer("created_at")
+    def _serialize_created_at(self, value: datetime) -> str:
+        return _utc_isoformat(value)
 
 
 class BatchItemOut(BaseModel):

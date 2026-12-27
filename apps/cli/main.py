@@ -41,12 +41,16 @@ def analyze_via_api(
         raise FileLoadError(f"Error reading file '{filepath}': {exc}") from exc
 
     headers = {"X-API-Key": api_key} if api_key else {}
+    weights = job.score_weights()
     data = {
         "title": job.title,
         "skills": ",".join(job.required_skills),
         "min_experience": str(job.min_experience),
         "required_education": job.required_education,
         "use_llm": str(use_llm).lower(),
+        "skill_weight": str(weights["skill_weight"]),
+        "experience_weight": str(weights["experience_weight"]),
+        "education_weight": str(weights["education_weight"]),
     }
     own_client = client is None
     http_client = client or httpx.Client(timeout=120.0)
@@ -79,6 +83,13 @@ def analyze_via_api(
         "model": payload["model"],
         "prompt_version": payload["prompt_version"],
         "estimated_tokens": payload.get("estimated_tokens", 0),
+        "fallback_reason": payload.get("fallback_reason", ""),
+        "score_weights": payload.get("score_weights")
+        or {
+            "skill_weight": 50.0,
+            "experience_weight": 30.0,
+            "education_weight": 20.0,
+        },
     }
     return candidate, match_result
 
@@ -109,7 +120,8 @@ def run_screening(
 
             print(report)
             if match_result.get("source") == "fallback":
-                print("[INFO] Scored with deterministic fallback (LLM unavailable/disabled).")
+                reason = match_result.get("fallback_reason") or "llm unavailable/disabled"
+                print(f"[INFO] Scored with deterministic fallback ({reason}).")
             all_results.append(
                 {
                     "source_file": filepath,
@@ -152,6 +164,13 @@ if __name__ == "__main__":
     )
     cli.add_argument("--exp", type=float, default=3.0, help="Minimum years of experience")
     cli.add_argument("--edu", default="B.Tech", help="Required education")
+    cli.add_argument("--skill-weight", type=float, default=50.0, help="Skills score weight")
+    cli.add_argument(
+        "--experience-weight", type=float, default=30.0, help="Experience score weight"
+    )
+    cli.add_argument(
+        "--education-weight", type=float, default=20.0, help="Education score weight"
+    )
     cli.add_argument(
         "--no-llm",
         action="store_true",
@@ -180,6 +199,9 @@ if __name__ == "__main__":
         required_skills=[s.strip() for s in args.skills.split(",") if s.strip()],
         min_experience=args.exp,
         required_education=args.edu,
+        skill_weight=args.skill_weight,
+        experience_weight=args.experience_weight,
+        education_weight=args.education_weight,
     )
     failures = run_screening(
         args.files,

@@ -264,7 +264,10 @@ class TestIntelligentResumeAnalyzer(unittest.TestCase):
         self.assertEqual(result["matched_skills"], [])
         self.assertEqual(result["missing_skills"], ["Kubernetes"])
         self.assertEqual(result["breakdown"]["skill_score"], 0.0)
-        self.assertEqual(result["total_score"], 50.0)
+        # Zero required-skill overlap caps the total at 39 (NOT RECOMMENDED)
+        # even though experience+education alone would sum to 50.
+        self.assertEqual(result["total_score"], 39.0)
+        self.assertEqual(result["recommendation"], "NOT RECOMMENDED")
 
     def test_parser_prompt_delimits_resume_as_untrusted_data(self):
         mock_chain = MagicMock()

@@ -16,8 +16,11 @@ from pypdf import PdfReader
 from resume_analyzer.config import (
     FALLBACK_MODEL,
     FALLBACK_PROMPT_VERSION,
+    classify_llm_error,
     get_settings,
+    llm_preflight_reason,
     model_label,
+    safe_error_message,
 )
 from resume_analyzer.exceptions import FileLoadError, ParseError
 from resume_analyzer.models import Candidate
@@ -60,6 +63,20 @@ _DEGREE_RE = re.compile(
 )
 _EXPERIENCE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)\b", re.IGNORECASE)
 _SECTION_HEADERS = ("education", "experience", "summary", "projects", "certification")
+
+_EDUCATION_LABELS = (
+    "educational qualifications", "educational background", "education background",
+    "education", "qualifications", "qualification", "academics", "academic background",
+)
+_NAME_LABELS = ("candidate name", "full name", "name")
+_SKILLS_LABELS = ("technical skills", "core skills", "key skills", "skills", "skill")
+
+
+def strip_field_label(value: str, labels) -> str:
+    """Strip a leading 'Label:'/'Label -' prefix (e.g. 'Education: B.Tech...')."""
+    cleaned = (value or "").strip()
+    pattern = r"^\s*(?:" + "|".join(re.escape(label) for label in labels) + r")\s*[:\-–—]\s*"
+    return re.sub(pattern, "", cleaned, count=1, flags=re.IGNORECASE).strip(" -•*").strip()
 
 
 def extract_text_from_bytes(file_bytes: bytes, filename: str) -> str:
@@ -195,7 +212,7 @@ def _fallback_parse(text: str) -> ExtractedResumeSchema:
     education = "Not Specified"
     for line in lines:
         if _DEGREE_RE.search(line):
-            education = line.strip(" -•")
+            education = strip_field_label(line.strip(" -•"), _EDUCATION_LABELS)
             break
 
     return ExtractedResumeSchema(
@@ -220,7 +237,21 @@ def parse_resume(text: str, llm: Optional[ChatGroq] = None, use_llm: bool = True
     source = "fallback"
     model_used = FALLBACK_MODEL
     prompt_version = FALLBACK_PROMPT_VERSION
-    if use_llm:
+    fallback_reason = ""
+    preflight_reason = (
+        llm_preflight_reason(settings, llm_provided=llm is not None) if use_llm else None
+    )
+    if use_llm and preflight_reason:
+        fallback_reason = preflight_reason
+        logger.warning(
+            "resume_extraction_fallback fallback_reason=%s error_type=NotConfigured "
+            "model=%s correlation_id=%s",
+            fallback_reason,
+            settings.groq_model,
+            get_correlation_id(),
+        )
+        result = _fallback_parse(text)
+    elif use_llm:
         try:
             model_used = model_label(llm, settings)
             model = llm or ChatGroq(  # request_timeout is a runtime field (stub gap)
@@ -251,9 +282,14 @@ def parse_resume(text: str, llm: Optional[ChatGroq] = None, use_llm: bool = True
             source = "llm"
             prompt_version = LLM_PROMPT_VERSION
         except Exception as exc:
+            fallback_reason = classify_llm_error(exc)
             logger.warning(
-                "resume_extraction_fallback error_type=%s correlation_id=%s",
+                "resume_extraction_fallback fallback_reason=%s error_type=%s error=%s "
+                "model=%s correlation_id=%s",
+                fallback_reason,
                 type(exc).__name__,
+                safe_error_message(exc, settings),
+                settings.groq_model,
                 get_correlation_id(),
             )
             model_used = FALLBACK_MODEL
@@ -263,20 +299,23 @@ def parse_resume(text: str, llm: Optional[ChatGroq] = None, use_llm: bool = True
         result = _fallback_parse(text)
 
     logger.info(
-        "resume_extracted source=%s model=%s prompt_version=%s skills=%d correlation_id=%s",
+        "resume_extracted source=%s model=%s prompt_version=%s skills=%d "
+        "fallback_reason=%s correlation_id=%s",
         source,
         model_used,
         prompt_version,
         len(result.skills),
+        fallback_reason or "-",
         get_correlation_id(),
     )
     return Candidate(
-        name=result.name.strip() or "Unknown Candidate",
+        name=strip_field_label(result.name, _NAME_LABELS) or "Unknown Candidate",
         email=result.email.strip() or "Not Found",
         skills=sorted(set(s.strip() for s in result.skills if s.strip())),
         experience=max(0.0, float(result.experience)),
-        education=result.education.strip() or "Not Specified",
+        education=strip_field_label(result.education, _EDUCATION_LABELS) or "Not Specified",
         extraction_source=source,
         model=model_used,
         prompt_version=prompt_version,
+        fallback_reason=fallback_reason if source == "fallback" and use_llm else "",
     )

@@ -15,6 +15,7 @@ import logging
 import time
 import uuid
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from typing import List, Optional
 
 from fastapi import (
@@ -42,7 +43,7 @@ from resume_analyzer.database import (
 )
 from resume_analyzer.exceptions import FileLoadError, ParseError, ResumeAnalyzerError
 from resume_analyzer.matcher import match_candidate
-from resume_analyzer.models import Candidate, JobRequirement
+from resume_analyzer.models import Candidate, JobRequirement, normalize_score_weights
 from resume_analyzer.observability import (
     CorrelationIdFilter,
     get_correlation_id,
@@ -68,6 +69,7 @@ try:
         JobCreate,
         JobOut,
         ScoreBreakdownOut,
+        ScoreWeightsOut,
     )
 except ImportError:  # direct `python apps/api/server.py` execution
     from batch_worker import process_batch
@@ -82,6 +84,7 @@ except ImportError:  # direct `python apps/api/server.py` execution
         JobCreate,
         JobOut,
         ScoreBreakdownOut,
+        ScoreWeightsOut,
     )
 
 logger = logging.getLogger(__name__)
@@ -125,7 +128,9 @@ def _error(status_code: int, code: str, message: str) -> JSONResponse:
     )
 
 
-def _to_analysis_out(analysis_id: str, candidate, match_result, candidate_id=None) -> AnalysisOut:
+def _to_analysis_out(analysis_id: str, candidate, match_result, candidate_id=None,
+                     created_at=None) -> AnalysisOut:
+    weights = match_result.get("score_weights") or {}
     result = AnalysisOut(
         id=analysis_id,
         candidate=CandidateOut(**candidate.to_dict()),
@@ -140,6 +145,13 @@ def _to_analysis_out(analysis_id: str, candidate, match_result, candidate_id=Non
         model=match_result["model"],
         prompt_version=match_result["prompt_version"],
         estimated_tokens=int(match_result.get("estimated_tokens") or 0),
+        fallback_reason=match_result.get("fallback_reason", "") or "",
+        score_weights=ScoreWeightsOut(
+            skill_weight=float(weights.get("skill_weight", 50.0)),
+            experience_weight=float(weights.get("experience_weight", 30.0)),
+            education_weight=float(weights.get("education_weight", 20.0)),
+        ),
+        created_at=created_at,
     )
     result.candidate.id = candidate_id
     return result
@@ -191,7 +203,10 @@ def _analysis_out_from_records(analysis, candidate_record) -> AnalysisOut:
         extraction_source=candidate_record.extraction_source,
         model=candidate_record.model,
         prompt_version=candidate_record.prompt_version,
+        fallback_reason=getattr(candidate_record, "fallback_reason", "") or "",
     )
+    snapshot_weights = (analysis.job_snapshot or {}).get("score_weights") or {}
+    stored_weights = getattr(analysis, "score_weights", None) or snapshot_weights
     return _to_analysis_out(
         analysis.id,
         candidate,
@@ -211,8 +226,11 @@ def _analysis_out_from_records(analysis, candidate_record) -> AnalysisOut:
             "model": analysis.model,
             "prompt_version": analysis.prompt_version,
             "estimated_tokens": analysis.estimated_tokens,
+            "fallback_reason": getattr(analysis, "fallback_reason", "") or "",
+            "score_weights": stored_weights,
         },
         candidate_id=candidate_record.id,
+        created_at=getattr(analysis, "created_at", None),
     )
 
 
@@ -302,8 +320,22 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     recruiter_or_admin = _require_roles("recruiter", "admin")
     admin_only = _require_roles("admin")
 
-    def _resolve_job(job_id, title, skills, min_experience, required_education):
+    def _validated_weights(skill_weight, experience_weight, education_weight):
+        """Return (normalized_weights_dict, None) or (None, typed error response)."""
+        try:
+            return normalize_score_weights(skill_weight, experience_weight, education_weight), None
+        except (TypeError, ValueError):
+            return None, _error(
+                422,
+                "invalid_score_weights",
+                "Score weights must each be 0-100 and total more than 0; "
+                "they are normalized to sum to 100.",
+            )
+
+    def _resolve_job(job_id, title, skills, min_experience, required_education,
+                     weights=None):
         """Return (job, resolved_id) or a typed JSONResponse error."""
+        weights = weights or {}
         resolved_job_id = job_id or None
         if resolved_job_id:
             if SessionLocal is not None:
@@ -319,6 +351,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                         required_skills=list(stored.required_skills),
                         min_experience=stored.min_experience,
                         required_education=stored.required_education,
+                        skill_weight=weights.get("skill_weight", 50.0),
+                        experience_weight=weights.get("experience_weight", 30.0),
+                        education_weight=weights.get("education_weight", 20.0),
                     ),
                     resolved_job_id,
                 )
@@ -331,6 +366,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                     required_skills=stored.required_skills,
                     min_experience=stored.min_experience,
                     required_education=stored.required_education,
+                    skill_weight=weights.get("skill_weight", 50.0),
+                    experience_weight=weights.get("experience_weight", 30.0),
+                    education_weight=weights.get("education_weight", 20.0),
                 ),
                 resolved_job_id,
             )
@@ -341,6 +379,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                     required_skills=[s.strip() for s in skills.split(",") if s.strip()],
                     min_experience=min_experience,
                     required_education=required_education,
+                    skill_weight=weights.get("skill_weight", 50.0),
+                    experience_weight=weights.get("experience_weight", 30.0),
+                    education_weight=weights.get("education_weight", 20.0),
                 ),
                 None,
             )
@@ -356,6 +397,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             "required_skills": list(job.required_skills),
             "min_experience": job.min_experience,
             "required_education": job.required_education,
+            "score_weights": job.score_weights(),
         }
         material = "|".join(
             [
@@ -484,6 +526,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         min_experience: float = Form(0.0),
         required_education: str = Form(""),
         use_llm: bool = Form(True),
+        skill_weight: float = Form(50.0),
+        experience_weight: float = Form(30.0),
+        education_weight: float = Form(20.0),
         role: str = Depends(recruiter_or_admin),
     ):
         if file is not None:
@@ -493,7 +538,14 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         else:
             return _error(422, "resume_required", "Provide a resume file or resume text.")
 
-        resolved = _resolve_job(job_id, title, skills, min_experience, required_education)
+        weights, weights_error = _validated_weights(
+            skill_weight, experience_weight, education_weight
+        )
+        if weights_error is not None:
+            return weights_error
+        resolved = _resolve_job(
+            job_id, title, skills, min_experience, required_education, weights=weights
+        )
         if isinstance(resolved, JSONResponse):
             return resolved
         job, resolved_job_id = resolved
@@ -511,8 +563,13 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         candidate = parse_resume(raw_text, use_llm=use_llm)
         match_result = match_candidate(candidate, job, use_llm=use_llm)
         candidate_id = None
+        created_at = datetime.now(timezone.utc).replace(tzinfo=None)
         match_result = dict(match_result)
         match_result["estimated_tokens"] = estimate_tokens(raw_text)
+        match_result["fallback_reason"] = (
+            match_result.get("fallback_reason") or candidate.fallback_reason or ""
+        )
+        match_result["score_weights"] = match_result.get("score_weights") or weights
         if SessionLocal is not None:
             with _repository() as repo:
                 record = repo.record_analysis(
@@ -528,16 +585,20 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 )
                 analysis_id = record.id
                 candidate_id = record.candidate_id
+                created_at = record.created_at
         else:
             analysis_id = uuid.uuid4().hex
-        result = _to_analysis_out(analysis_id, candidate, match_result, candidate_id)
+        result = _to_analysis_out(
+            analysis_id, candidate, match_result, candidate_id, created_at=created_at
+        )
         if SessionLocal is None:
             analyses[analysis_id] = result
         logger.info(
-            "analysis_completed analysis_id=%s source=%s score=%s",
+            "analysis_completed analysis_id=%s source=%s score=%s fallback_reason=%s",
             analysis_id,
             match_result["source"],
             match_result["total_score"],
+            match_result.get("fallback_reason") or "-",
         )
         return result
 
@@ -551,6 +612,9 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         min_experience: float = Form(0.0),
         required_education: str = Form(""),
         use_llm: bool = Form(True),
+        skill_weight: float = Form(50.0),
+        experience_weight: float = Form(30.0),
+        education_weight: float = Form(20.0),
         role: str = Depends(recruiter_or_admin),
     ):
         if SessionLocal is None:
@@ -559,7 +623,14 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
                 "persistence_not_configured",
                 "Batch processing requires DATABASE_URL to be configured.",
             )
-        resolved = _resolve_job(job_id, title, skills, min_experience, required_education)
+        weights, weights_error = _validated_weights(
+            skill_weight, experience_weight, education_weight
+        )
+        if weights_error is not None:
+            return weights_error
+        resolved = _resolve_job(
+            job_id, title, skills, min_experience, required_education, weights=weights
+        )
         if isinstance(resolved, JSONResponse):
             return resolved
         job, resolved_job_id = resolved
@@ -728,6 +799,29 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
             media_type="text/csv",
             headers={"Content-Disposition": "attachment; filename=analyses.csv"},
         )
+
+    @app.delete("/analyses/{analysis_id}", status_code=204)
+    def delete_analysis(analysis_id: str, role: str = Depends(recruiter_or_admin)):
+        if SessionLocal is not None:
+            with _repository() as repo:
+                deleted = repo.delete_analysis(analysis_id, actor=f"api:{role}")
+        else:
+            deleted = analyses.pop(analysis_id, None) is not None
+        if not deleted:
+            return _error(404, "analysis_not_found", f"Analysis '{analysis_id}' not found.")
+        logger.info("analysis_deleted analysis_id=%s", analysis_id)
+        return Response(status_code=204)
+
+    @app.delete("/analyses")
+    def clear_analyses(role: str = Depends(recruiter_or_admin)):
+        if SessionLocal is not None:
+            with _repository() as repo:
+                deleted = repo.clear_analyses(actor=f"api:{role}")
+        else:
+            deleted = len(analyses)
+            analyses.clear()
+        logger.info("history_cleared deleted=%s", deleted)
+        return {"deleted": deleted}
 
     @app.get("/analyses/{analysis_id}", response_model=AnalysisOut)
     def get_analysis(analysis_id: str, role: str = Depends(recruiter_or_admin)):

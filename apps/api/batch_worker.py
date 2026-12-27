@@ -37,11 +37,15 @@ def process_batch(batch_id: str, database_url: str) -> None:
             logger.error("batch_not_found batch_id=%s", batch_id)
             return
         snapshot = batch.job_snapshot or {}
+        weights = snapshot.get("score_weights") or {}
         job = JobRequirement(
             title=snapshot.get("title", ""),
             required_skills=list(snapshot.get("required_skills") or []),
             min_experience=float(snapshot.get("min_experience") or 0.0),
             required_education=snapshot.get("required_education", ""),
+            skill_weight=float(weights.get("skill_weight", 50.0)),
+            experience_weight=float(weights.get("experience_weight", 30.0)),
+            education_weight=float(weights.get("education_weight", 20.0)),
         )
         repo.start_batch(batch_id)
         logger.info("batch_started batch_id=%s total=%s", batch_id, batch.total_count)

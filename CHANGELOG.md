@@ -34,12 +34,40 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   pins transitive fixes), pre-commit hooks.
 - Bearer JWT auth (HS256 via `JWT_SECRET`, `role` claim) alongside API keys;
   whole-package mypy typing; DB backup/restore scripts (`scripts/`).
+- Configurable score weights (default 50/30/20): editable in the web Role
+  Brief with normalize/reset, accepted as `skill_weight` /
+  `experience_weight` / `education_weight` on `/analyze` and `/batch`
+  (normalized server-side to sum to 100), honored by the LLM prompt clamp,
+  batch worker, reporter, and CLI flags. Near-zero required-skill overlap
+  caps the total (0% → 39 `NOT RECOMMENDED`, <20% → 59, <50% → 79).
+- Fallback transparency: stable `fallback_reason` codes on candidate and
+  analysis results (placeholder/missing key, authentication, rate limit,
+  timeout, unavailable, request failed), concrete server-side logging with
+  the key scrubbed, `/ready` reporting placeholder keys as unconfigured,
+  and a dismissible warning banner in the web UI.
+- History management: `DELETE /analyses/{id}` and `DELETE /analyses`
+  (database and in-memory), `created_at` on analysis results serialized
+  with an explicit UTC offset and rendered in IST by the web UI, role/date
+  on history rows, and singular/plural candidate counts.
+- Resume parsing strips leading field labels (`Education:`, `Name:`, …)
+  from extracted values. Alembic `0003` adds fallback-reason columns and
+  score-weight snapshots.
 
 ### Fixed
 
 - Fallback education regex matched substrings like `Ben`/`Kubernetes`
   (missing word boundaries).
 - Docker images could embed `.env` (added `.dockerignore`).
+- Silent LLM fallback: the shipped placeholder API key produced a doomed
+  authenticated request whose `AuthenticationError` was logged without its
+  message; `.env` is now loaded by `config` itself and placeholders are
+  treated as unconfigured before any request is attempted.
+- Zero-skill candidates could score 50/100 `MAYBE` from experience and
+  education points alone (see the skill-overlap cap above).
+- History detail timestamps were serialized naive-UTC and shown raw;
+  they now carry `+00:00` and render in IST. Brand link now returns to
+  Single review; header subtitle follows the active tab; Batch upload
+  uses the custom dropzone with removable file chips.
 
 ## [0.1.0] - Capstone baseline
 

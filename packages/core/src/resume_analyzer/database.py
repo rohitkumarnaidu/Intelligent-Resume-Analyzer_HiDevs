@@ -87,6 +87,7 @@ class CandidateRecord(Base):
     extraction_source: Mapped[str] = mapped_column(String(20), default="llm", nullable=False)
     model: Mapped[str] = mapped_column(String(100), default="", nullable=False)
     prompt_version: Mapped[str] = mapped_column(String(50), default="", nullable=False)
+    fallback_reason: Mapped[str] = mapped_column(String(50), default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
@@ -119,6 +120,8 @@ class AnalysisRecord(Base):
     source: Mapped[str] = mapped_column(String(20), default="", nullable=False)
     model: Mapped[str] = mapped_column(String(100), default="", nullable=False)
     prompt_version: Mapped[str] = mapped_column(String(50), default="", nullable=False)
+    fallback_reason: Mapped[str] = mapped_column(String(50), default="", nullable=False)
+    score_weights: Mapped[Dict] = mapped_column(JSON, default=dict, nullable=False)
     input_hash: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     cache_key: Mapped[Optional[str]] = mapped_column(String(64), index=True, nullable=True)
     batch_id: Mapped[Optional[str]] = mapped_column(
@@ -294,6 +297,7 @@ class AnalyzerRepository:
                 extraction_source=candidate.extraction_source,
                 model=candidate.model,
                 prompt_version=candidate.prompt_version,
+                fallback_reason=getattr(candidate, "fallback_reason", "") or "",
             )
             self.session.add(record)
         else:
@@ -305,6 +309,7 @@ class AnalyzerRepository:
             record.extraction_source = candidate.extraction_source
             record.model = candidate.model
             record.prompt_version = candidate.prompt_version
+            record.fallback_reason = getattr(candidate, "fallback_reason", "") or ""
         self.session.commit()
         return record
 
@@ -328,6 +333,7 @@ class AnalyzerRepository:
         """Persist one screening run (creating/updating the candidate) plus audit."""
         candidate_record = self.get_or_create_candidate(candidate)
         breakdown = match_result.get("breakdown", {})
+        score_weights = match_result.get("score_weights") or job.score_weights()
         record = AnalysisRecord(
             id=uuid.uuid4().hex,
             candidate_id=candidate_record.id,
@@ -337,6 +343,7 @@ class AnalyzerRepository:
                 "required_skills": list(job.required_skills),
                 "min_experience": job.min_experience,
                 "required_education": job.required_education,
+                "score_weights": score_weights,
             },
             total_score=float(match_result.get("total_score", 0.0)),
             recommendation=match_result.get("recommendation", ""),
@@ -349,6 +356,8 @@ class AnalyzerRepository:
             source=match_result.get("source", "unknown"),
             model=match_result.get("model", ""),
             prompt_version=match_result.get("prompt_version", ""),
+            fallback_reason=match_result.get("fallback_reason", "") or "",
+            score_weights=score_weights,
             input_hash=input_hash,
             cache_key=cache_key,
             batch_id=batch_id,
@@ -368,6 +377,8 @@ class AnalyzerRepository:
                 "job_title": job.title,
                 "input_chars": input_chars or 0,
                 "estimated_tokens": record.estimated_tokens,
+                "fallback_reason": record.fallback_reason,
+                "score_weights": score_weights,
             },
         )
         self.session.commit()
@@ -384,6 +395,27 @@ class AnalyzerRepository:
     def count_analyses(self) -> int:
         """Count stored analyses."""
         return self.session.query(AnalysisRecord).count()
+
+    def delete_analysis(self, analysis_id: str, actor: str = "api") -> bool:
+        """Hard-delete one analysis (history entry). Audited, hash-only."""
+        record = self.session.get(AnalysisRecord, analysis_id)
+        if record is None:
+            return False
+        candidate = self.session.get(CandidateRecord, record.candidate_id)
+        candidate_hash = candidate.email_hash if candidate is not None else ""
+        self.session.delete(record)
+        self._audit("analysis_deleted", candidate_hash, actor, details={"analysis_id": analysis_id})
+        self.session.commit()
+        return True
+
+    def clear_analyses(self, actor: str = "api") -> int:
+        """Delete every analysis (clears review history). Returns the count removed."""
+        count = self.session.query(AnalysisRecord).count()
+        if count:
+            self.session.query(AnalysisRecord).delete()
+            self._audit("history_cleared", "", actor, details={"deleted": count})
+            self.session.commit()
+        return count
 
     def delete_candidate(self, candidate_id: str, actor: str = "api") -> bool:
         """Hard-delete a candidate and (via cascade) their analyses. Audited."""
@@ -468,6 +500,7 @@ class AnalyzerRepository:
                 "required_skills": list(job.required_skills),
                 "min_experience": job.min_experience,
                 "required_education": job.required_education,
+                "score_weights": job.score_weights(),
             },
             status="queued",
             use_llm=use_llm,

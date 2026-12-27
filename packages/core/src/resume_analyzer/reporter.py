@@ -12,6 +12,15 @@ def generate_analysis_report(candidate: Candidate, match_result: Dict) -> str:
     missing = ", ".join(match_result["missing_skills"]) or "None"
     all_skills = ", ".join(candidate.skills) or "None"
 
+    weights = match_result.get("score_weights") or {}
+
+    def _fmt(value) -> str:
+        return "%g" % float(value)
+
+    skill_max = _fmt(weights.get("skill_weight", 50))
+    experience_max = _fmt(weights.get("experience_weight", 30))
+    education_max = _fmt(weights.get("education_weight", 20))
+
     lines = [
         "=" * 55,
         "         INTELLIGENT RESUME ANALYSIS REPORT",
@@ -27,9 +36,16 @@ def generate_analysis_report(candidate: Candidate, match_result: Dict) -> str:
         f"Recommendation : {match_result['recommendation']}",
         "-" * 55,
         "Score Breakdown:",
-        f"  - Skills Match     : {breakdown['skill_score']} / 50",
-        f"  - Experience Match : {breakdown['experience_score']} / 30",
-        f"  - Education Match  : {breakdown['education_score']} / 20",
+        f"  - Skills Match     : {breakdown['skill_score']} / {skill_max}",
+        f"  - Experience Match : {breakdown['experience_score']} / {experience_max}",
+        f"  - Education Match  : {breakdown['education_score']} / {education_max}",
+    ]
+    fallback_reason = match_result.get("fallback_reason") or candidate.fallback_reason
+    if fallback_reason:
+        from resume_analyzer.config import fallback_reason_message
+
+        lines.append(f"Fallback Note    : {fallback_reason_message(fallback_reason)}")
+    lines += [
         "-" * 55,
         f"Matched Skills : {matched}",
         f"Missing Skills : {missing}",
